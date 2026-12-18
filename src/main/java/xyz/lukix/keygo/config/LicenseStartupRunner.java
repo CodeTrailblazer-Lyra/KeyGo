@@ -13,6 +13,9 @@ import xyz.lukix.keygo.service.OfficialLicenseService;
  * 全量检查所有码（含未申领的），若发现官方已激活但本地未使用的码，
  * 自动同步本地状态为已使用，确保数据一致性。
  * 验证任务异步执行，不阻塞启动流程。
+ * <p>
+ * 是否触发启动同步由 {@code keygo.license.enabled} 单独控制（false 仅跳过启动同步，
+ * 管理端手动验证接口不受影响）。
  */
 @Slf4j
 @Component
@@ -24,7 +27,7 @@ public class LicenseStartupRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         if (!officialLicenseService.isEnabled()) {
-            log.info("官方激活码联网验证未启用（keygo.license.enabled=false），跳过启动同步");
+            log.info("官方激活码启动同步未启用（keygo.license.enabled=false），跳过启动同步（手动验证接口不受影响）");
             return;
         }
         log.info("启动官方激活码联网验证（全量检查）...");

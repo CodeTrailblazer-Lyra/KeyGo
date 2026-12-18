@@ -81,6 +81,7 @@ public class AdminCodesController {
      * 标记激活码为未使用（恢复，同时清除领取人与设备绑定；仅超级管理员）
      */
     @PatchMapping("/{id}/unuse")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<Void> markAsUnused(@PathVariable Long id, @AuthenticationPrincipal UserDetails user) {
         if (!activationCodeService.markAsUnused(id)) {
             return ApiResponse.error(404, "激活码不存在");
@@ -167,9 +168,10 @@ public class AdminCodesController {
     }
 
     /**
-     * 批量标记激活码为未使用
+     * 批量标记激活码为未使用（仅超级管理员）
      */
     @PatchMapping("/batch/unuse")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<BatchOperationResponse> batchUnuse(@RequestBody BatchIdsRequest req,
                                                           @AuthenticationPrincipal UserDetails user) {
         ApiResponse<List<Long>> check = validateIds(req);
@@ -187,6 +189,7 @@ public class AdminCodesController {
      * 批量删除激活码（仅超级管理员）
      */
     @PostMapping("/batch-delete")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<BatchOperationResponse> batchDelete(@RequestBody BatchIdsRequest req,
                                                            @AuthenticationPrincipal UserDetails user) {
         ApiResponse<List<Long>> check = validateIds(req);
@@ -203,6 +206,7 @@ public class AdminCodesController {
      * 删除激活码（仅超级管理员）
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ApiResponse<Void> deleteCode(@PathVariable Long id, @AuthenticationPrincipal UserDetails user) {
         Optional<ActivationCode> found = activationCodeService.findById(id);
         if (found.isEmpty()) {

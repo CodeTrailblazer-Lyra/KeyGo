@@ -23,6 +23,7 @@
 #   LOG_TOTAL_SIZE_CAP           日志总磁盘上限（默认 10GB）
 #   KEYGO_LICENSE_CHECK_ENABLED  启动时自动验证开关（默认 true；false=启动不验证，手动接口仍可用）
 #   KEYGO_LICENSE_INTERVAL_MS    官方接口相邻请求间隔毫秒（默认 300）
+#   KEYGO_TRUSTED_PROXY_COUNT    可信反向代理层数（默认 0=不信任 X-Forwarded-For；仅经可信代理访问时设为 N）
 # =============================================================================
 
 spring:
@@ -70,12 +71,14 @@ spring:
 keygo:
   security:
     remember-me-key: ${KEYGO_REMEMBER_ME_KEY}
+    trusted-proxy-count: ${KEYGO_TRUSTED_PROXY_COUNT:0}
 
 # ---------------------------------------------------------------------------
-# 官方激活码联网验证（开关/频率可按需调整，接口地址沿用公共配置）
+# 官方激活码联网验证（开关/频率可按需调整，接口地址沿用公共配置，会话地址按同源规则派生）
+# 官方接口客户端基于 JDK HttpClient，Origin 等请求头直接发出，无需任何额外 JVM 启动参数
 # ---------------------------------------------------------------------------
   license:
-    enabled: ${KEYGO_LICENSE_CHECK_ENABLED:true}
+    enabled: ${KEYGO_LICENSE_CHECK_ENABLED:true}      # 仅控制启动时自动同步；false 时手动验证接口仍可用
     interval-ms: ${KEYGO_LICENSE_INTERVAL_MS:300}
 
 # ---------------------------------------------------------------------------

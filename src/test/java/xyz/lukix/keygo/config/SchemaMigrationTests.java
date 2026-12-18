@@ -50,12 +50,24 @@ class SchemaMigrationTests {
         assertThat(columnLength(jdbc, "activation_code", "code")).isEqualTo(48);
         assertThat(columnLength(jdbc, "activation_log", "code")).isEqualTo(200);
         assertThat(columns(jdbc, "activation_code")).contains(
+                "official_status",
                 "official_use_status",
                 "official_use_time",
                 "official_product",
                 "official_device",
                 "official_code",
-                "official_checked_at");
+                "official_checked_at",
+                "official_autho_limit",
+                "official_autho_status",
+                "official_fixed_years",
+                "official_fixed_months",
+                "official_fixed_days",
+                "official_fixed_active_time",
+                "official_fixed_overdue_time",
+                "official_service_start_time",
+                "official_autho_mode",
+                "official_device_brand",
+                "official_batch_offline_code");
     }
 
     @Test

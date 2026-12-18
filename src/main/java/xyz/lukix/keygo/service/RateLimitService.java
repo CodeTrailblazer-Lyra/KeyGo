@@ -2,10 +2,14 @@ package xyz.lukix.keygo.service;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -40,6 +44,9 @@ public class RateLimitService {
     /** 定时清扫周期：空闲时段兜底回收 */
     static final long SWEEP_INTERVAL_MILLIS = 5 * 60_000L;
 
+    /** 客户端 IP 最大长度（IPv6 最长 45 字符，与 activation_log.ip 列长度一致） */
+    static final int MAX_IP_LENGTH = 45;
+
     /** key -> 窗口状态 */
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
@@ -48,15 +55,31 @@ public class RateLimitService {
 
     private final long cleanupIntervalMillis;
     private final long fastCleanupIntervalMillis;
+    /**
+     * 可信反向代理层数：0=不信任任何代理头（默认，直接使用 remoteAddr）；
+     * N&gt;0 时声明请求链路上有 N 层可信代理，从 X-Forwarded-For 右往左第 N 个取值
+     */
+    private final int trustedProxyCount;
 
+    @Autowired
+    public RateLimitService(@Value("${keygo.security.trusted-proxy-count:0}") int trustedProxyCount) {
+        this(CLEANUP_INTERVAL_MILLIS, FAST_CLEANUP_INTERVAL_MILLIS, trustedProxyCount);
+    }
+
+    /** 兼容非 Spring 调用方：默认不信任任何代理头 */
     public RateLimitService() {
-        this(CLEANUP_INTERVAL_MILLIS, FAST_CLEANUP_INTERVAL_MILLIS);
+        this(CLEANUP_INTERVAL_MILLIS, FAST_CLEANUP_INTERVAL_MILLIS, 0);
     }
 
     /** 测试可注入更短的清理间隔以验证加急路径 */
     RateLimitService(long cleanupIntervalMillis, long fastCleanupIntervalMillis) {
+        this(cleanupIntervalMillis, fastCleanupIntervalMillis, 0);
+    }
+
+    RateLimitService(long cleanupIntervalMillis, long fastCleanupIntervalMillis, int trustedProxyCount) {
         this.cleanupIntervalMillis = cleanupIntervalMillis;
         this.fastCleanupIntervalMillis = fastCleanupIntervalMillis;
+        this.trustedProxyCount = Math.max(0, trustedProxyCount);
     }
 
     /**
@@ -126,18 +149,39 @@ public class RateLimitService {
     }
 
     /**
-     * 提取客户端真实 IP（优先 X-Forwarded-For 首项，兼容反向代理）
+     * 提取客户端 IP。
+     * <p>
+     * 默认只信任 {@code request.getRemoteAddr()}，完全忽略可被客户端伪造的 {@code X-Forwarded-For}；
+     * 仅当配置 {@code keygo.security.trusted-proxy-count} &gt; 0（部署声明前置 N 层可信代理）时，
+     * 才从 {@code X-Forwarded-For} 链「从右往左第 N 个」取值——右侧条目由可信代理追加、不可伪造，
+     * 左侧条目可由客户端任意填充，一律不采用。未配置代理头或候选值异常时回退 remoteAddr。
      */
     public String resolveClientIp(HttpServletRequest request) {
+        String remoteAddr = request.getRemoteAddr();
+        if (trustedProxyCount <= 0) {
+            return remoteAddr;
+        }
         String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            String first = (comma > 0 ? forwarded.substring(0, comma) : forwarded).trim();
-            if (!first.isEmpty()) {
-                return first;
+        if (forwarded == null || forwarded.isBlank()) {
+            return remoteAddr;
+        }
+        List<String> hops = new ArrayList<>();
+        for (String part : forwarded.split(",")) {
+            String hop = part.trim();
+            if (!hop.isEmpty()) {
+                hops.add(hop);
             }
         }
-        return request.getRemoteAddr();
+        if (hops.isEmpty()) {
+            return remoteAddr;
+        }
+        // 从右往左第 trustedProxyCount 个：索引 = size - N（链长不足 N 时取最左项）
+        int index = Math.max(0, hops.size() - trustedProxyCount);
+        String candidate = hops.get(index);
+        if (candidate.isEmpty() || candidate.length() > MAX_IP_LENGTH) {
+            return remoteAddr;
+        }
+        return candidate;
     }
 
     /** 固定窗口状态：窗口起点 + 窗口时长 + 窗口内请求计数 */

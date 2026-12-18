@@ -57,10 +57,21 @@ keygo:
     enabled: true                            # Redis 缓存总开关（测试环境可关闭）
 
   # ---------------------------------------------------------------------------
-  # 官方激活码联网验证（统信 UOS licensequery）
+  # 安全
+  # ---------------------------------------------------------------------------
+  security:
+    # 可信反向代理层数：0（默认）=不信任任何代理头，直接使用 remoteAddr；
+    # N>0 时声明链路上有 N 层可信代理，从 X-Forwarded-For 右往左第 N 个取客户端 IP
+    # （仅当应用只能经由这些代理访问时才能开启，否则仍可被伪造）
+    trusted-proxy-count: 0
+
+  # ---------------------------------------------------------------------------
+  # 官方激活码联网验证（统信 UOS 授权开放接口：会话引导 + POST JSON）
   # ---------------------------------------------------------------------------
   license:
     enabled: false                                                        # 启动时自动验证开关（false=启动不验证，但手动接口仍可用）
-    url: https://license.chinauos.com/v1/openapi/legalquery              # 官方授权查询接口
+    url: https://license.chinauos.com/v1/openapi/legalquery              # 官方授权查询接口（POST JSON）
+    # 官方会话接口地址（POST，建立 lic_sid 会话）；留空时按 url 同源派生：<scheme>://<host>[:port]/v1/openapi/session
+    session-url: ""
     interval-ms: 300                                                     # 相邻两码请求间隔，防被官方限流
     timeout-seconds: 10                                                  # 单次请求连接/读取超时

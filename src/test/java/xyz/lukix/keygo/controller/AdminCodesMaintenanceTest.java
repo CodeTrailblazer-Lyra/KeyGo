@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,6 +84,100 @@ class AdminCodesMaintenanceTest {
         mockMvc.perform(delete("/api/v1/admin/codes/99999999").with(admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(404));
+    }
+
+    /**
+     * B2 越权修复：恢复未使用、批量恢复、批量删除、单条删除仅超级管理员可执行。
+     * 普通管理员（ADMIN）调用应返回 403，且数据不被修改。
+     */
+    @Test
+    void superAdminOnlyEndpointsRejectAdminRole() throws Exception {
+        activationCodeService.batchImportCodes(List.<String[]>of(new String[]{"perm-deny-01", null}));
+        Long id = activationCodeService.listAll().stream()
+                .filter(c -> "perm-deny-01".equals(c.getCode()))
+                .findFirst().orElseThrow().getId();
+        assertTrue(activationCodeService.markAsUsed(id));
+        var admin = SecurityMockMvcRequestPostProcessors.user("maint-admin").roles("ADMIN");
+        try {
+            mockMvc.perform(patch("/api/v1/admin/codes/{id}/unuse", id).with(admin))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(patch("/api/v1/admin/codes/batch/unuse").with(admin)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"ids\":[" + id + "]}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(post("/api/v1/admin/codes/batch-delete").with(admin)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"ids\":[" + id + "]}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mockMvc.perform(delete("/api/v1/admin/codes/{id}", id).with(admin))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            // 拒绝后数据保持原样
+            ActivationCode unchanged = activationCodeService.findById(id).orElseThrow();
+            assertTrue(unchanged.getUsed(), "恢复未使用被拒后应仍为已使用");
+        } finally {
+            activationCodeService.deleteCode(id);
+        }
+    }
+
+    /**
+     * B2 越权修复：超级管理员执行上述四个接口应成功并产生预期效果。
+     */
+    @Test
+    void superAdminCanExecuteSuperAdminOnlyEndpoints() throws Exception {
+        activationCodeService.batchImportCodes(List.<String[]>of(
+                new String[]{"perm-allow-a1", null},
+                new String[]{"perm-allow-a2", null},
+                new String[]{"perm-allow-a3", null},
+                new String[]{"perm-allow-a4", null}));
+        List<ActivationCode> codes = activationCodeService.listAll().stream()
+                .filter(c -> c.getCode().startsWith("perm-allow-a"))
+                .toList();
+        assertEquals(4, codes.size());
+        Long idUnuse = codes.get(0).getId();
+        Long idBatchUnuse = codes.get(1).getId();
+        Long idBatchDelete = codes.get(2).getId();
+        Long idDelete = codes.get(3).getId();
+        for (ActivationCode c : codes) {
+            assertTrue(activationCodeService.markAsUsed(c.getId()));
+        }
+        var root = SecurityMockMvcRequestPostProcessors.user("maint-root").roles("SUPER_ADMIN");
+        try {
+            mockMvc.perform(patch("/api/v1/admin/codes/{id}/unuse", idUnuse).with(root))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(0));
+            assertFalse(activationCodeService.findById(idUnuse).orElseThrow().getUsed());
+
+            mockMvc.perform(patch("/api/v1/admin/codes/batch/unuse").with(root)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"ids\":[" + idBatchUnuse + "]}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(0));
+            assertFalse(activationCodeService.findById(idBatchUnuse).orElseThrow().getUsed());
+
+            mockMvc.perform(post("/api/v1/admin/codes/batch-delete").with(root)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"ids\":[" + idBatchDelete + "]}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(0));
+            assertTrue(activationCodeService.findById(idBatchDelete).isEmpty());
+
+            mockMvc.perform(delete("/api/v1/admin/codes/{id}", idDelete).with(root))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(0));
+            assertTrue(activationCodeService.findById(idDelete).isEmpty());
+        } finally {
+            for (ActivationCode c : codes) {
+                activationCodeService.deleteCode(c.getId());
+            }
+        }
     }
 
     @Test

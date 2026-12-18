@@ -46,14 +46,27 @@ public class SchemaMigration {
         renameColumnIfPresent("activation_code", "code_hash", "code", "VARCHAR(48)");
         renameColumnIfPresent("activation_log", "code_hash", "code", "VARCHAR(200)");
 
-        // 官方联网验证（统信 UOS licensequery）新增列：生产环境 ddl-auto=validate
+        // 官方联网验证（统信 UOS legalquery）新增列：生产环境 ddl-auto=validate
         // 不会自动加列，此处兜底保证列存在（与 sql/activation_code.sql 中的 ADD COLUMN 一致）
+        ensureColumn("activation_code", "official_status", "VARCHAR(20)");
         ensureColumn("activation_code", "official_use_status", "INTEGER");
         ensureColumn("activation_code", "official_use_time", "TIMESTAMP");
         ensureColumn("activation_code", "official_product", "VARCHAR(100)");
         ensureColumn("activation_code", "official_device", "VARCHAR(200)");
         ensureColumn("activation_code", "official_code", "INTEGER");
         ensureColumn("activation_code", "official_checked_at", "TIMESTAMP");
+        // 新协议响应 row 新增可选字段（官方授权详情）
+        ensureColumn("activation_code", "official_autho_limit", "INTEGER");
+        ensureColumn("activation_code", "official_autho_status", "INTEGER");
+        ensureColumn("activation_code", "official_fixed_years", "INTEGER");
+        ensureColumn("activation_code", "official_fixed_months", "INTEGER");
+        ensureColumn("activation_code", "official_fixed_days", "INTEGER");
+        ensureColumn("activation_code", "official_fixed_active_time", "TIMESTAMP");
+        ensureColumn("activation_code", "official_fixed_overdue_time", "TIMESTAMP");
+        ensureColumn("activation_code", "official_service_start_time", "TIMESTAMP");
+        ensureColumn("activation_code", "official_autho_mode", "INTEGER");
+        ensureColumn("activation_code", "official_device_brand", "VARCHAR(100)");
+        ensureColumn("activation_code", "official_batch_offline_code", "BOOLEAN");
     }
 
     /**

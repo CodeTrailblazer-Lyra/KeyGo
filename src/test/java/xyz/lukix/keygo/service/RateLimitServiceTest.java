@@ -1,6 +1,7 @@
 package xyz.lukix.keygo.service;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.time.Duration;
 
@@ -65,5 +66,73 @@ class RateLimitServiceTest {
         // 达到上限触发加急回收：只剩两个 10 分钟活跃窗口，突发残留不随请求持续累积
         assertEquals(2, service.trackedWindows(), "超上限时应回收全部过期窗口");
         assertTrue(service.tryAcquire("keep", 3, Duration.ofMinutes(10)));
+    }
+
+    // ==================== B3：客户端 IP 解析（防止 X-Forwarded-For 伪造） ====================
+
+    @Test
+    void defaultResolveIgnoresForwardedHeaderAndUsesRemoteAddr() {
+        RateLimitService service = new RateLimitService();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("203.0.113.9");
+        request.addHeader("X-Forwarded-For", "1.2.3.4, 5.6.7.8");
+        request.addHeader("X-Real-IP", "9.9.9.9");
+        assertEquals("203.0.113.9", service.resolveClientIp(request));
+    }
+
+    @Test
+    void singleTrustedProxyTakesRightmostForwardedEntry() {
+        RateLimitService service = new RateLimitService(60_000, 5_000, 1);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.1");
+        // 客户端可任意伪造左侧条目，只有最右（由可信代理追加）可信
+        request.addHeader("X-Forwarded-For", "1.1.1.1, 2.2.2.2, 203.0.113.7");
+        assertEquals("203.0.113.7", service.resolveClientIp(request));
+    }
+
+    @Test
+    void twoTrustedProxiesTakeSecondEntryFromRight() {
+        RateLimitService service = new RateLimitService(60_000, 5_000, 2);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.2");
+        request.addHeader("X-Forwarded-For", "6.6.6.6, 198.51.100.4, 10.0.0.1");
+        assertEquals("198.51.100.4", service.resolveClientIp(request));
+    }
+
+    @Test
+    void trustedProxyWithShortChainUsesLeftmostEntry() {
+        RateLimitService service = new RateLimitService(60_000, 5_000, 2);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.3");
+        request.addHeader("X-Forwarded-For", "198.51.100.9");
+        assertEquals("198.51.100.9", service.resolveClientIp(request));
+    }
+
+    @Test
+    void trustedProxyFallsBackToRemoteAddrWhenHeaderMissingBlankOrOversized() {
+        RateLimitService service = new RateLimitService(60_000, 5_000, 1);
+
+        MockHttpServletRequest noHeader = new MockHttpServletRequest();
+        noHeader.setRemoteAddr("192.0.2.5");
+        assertEquals("192.0.2.5", service.resolveClientIp(noHeader));
+
+        MockHttpServletRequest blankHeader = new MockHttpServletRequest();
+        blankHeader.setRemoteAddr("192.0.2.6");
+        blankHeader.addHeader("X-Forwarded-For", " ,  ");
+        assertEquals("192.0.2.6", service.resolveClientIp(blankHeader));
+
+        MockHttpServletRequest oversized = new MockHttpServletRequest();
+        oversized.setRemoteAddr("192.0.2.7");
+        oversized.addHeader("X-Forwarded-For", "x".repeat(RateLimitService.MAX_IP_LENGTH + 1));
+        assertEquals("192.0.2.7", service.resolveClientIp(oversized));
+    }
+
+    @Test
+    void negativeTrustedProxyCountBehavesAsZero() {
+        RateLimitService service = new RateLimitService(60_000, 5_000, -3);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("203.0.113.10");
+        request.addHeader("X-Forwarded-For", "1.2.3.4");
+        assertEquals("203.0.113.10", service.resolveClientIp(request));
     }
 }

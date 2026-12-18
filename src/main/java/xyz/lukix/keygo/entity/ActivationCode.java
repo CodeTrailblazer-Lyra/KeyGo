@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
 import xyz.lukix.keygo.common.AppConstants;
+import xyz.lukix.keygo.common.OfficialCheckStatus;
 import java.time.LocalDateTime;
 
 @Data
@@ -49,9 +50,14 @@ public class ActivationCode {
     @Column(length = MAX_REMARK_LENGTH)
     private String remark;
 
-    // ==================== 官方联网验证结果（统信 UOS licensequery） ====================
+    // ==================== 官方联网验证结果（统信 UOS legalquery） ====================
 
-    /** 官方接口返回的 use_status（1=已使用）；null 表示从未验证过 */
+    /** 官方验证状态枚举名；null 表示未验证或存量数据（存量数据按旧字段语义推导状态） */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "official_status", length = 20)
+    private OfficialCheckStatus officialStatus;
+
+    /** 官方接口返回的 use_status（1=已使用）；null 表示未取到有效状态 */
     @Column(name = "official_use_status")
     private Integer officialUseStatus;
 
@@ -67,13 +73,60 @@ public class ActivationCode {
     @Column(name = "official_device", length = 200)
     private String officialDevice;
 
-    /** 官方接口顶层 code（0=查询成功，非 0=码无效或官方侧异常） */
+    /**
+     * 官方接口顶层业务 code（0=请求成功；非 0=码无效或官方侧异常；null=未发起请求）。
+     * 是否存在/是否已使用等语义以 {@link #officialStatus} 为准
+     */
     @Column(name = "official_code")
     private Integer officialCode;
 
-    /** 本地最后一次成功向官方发起验证的时间 */
+    /** 本地最后一次官方验证结果发生变化（或首次验证）的时间 */
     @Column(name = "official_checked_at")
     private LocalDateTime officialCheckedAt;
+
+    /** 官方 row.autho_limit 原值（授权数量/期限类型，1/2/3） */
+    @Column(name = "official_autho_limit")
+    private Integer officialAuthoLimit;
+
+    /** 官方 row.status 原值（授权子类型，如 2=固定时长；与官方验证状态枚举无关） */
+    @Column(name = "official_autho_status")
+    private Integer officialAuthoStatus;
+
+    /** 官方 row.fixed_years（固定授权年限） */
+    @Column(name = "official_fixed_years")
+    private Integer officialFixedYears;
+
+    /** 官方 row.fixed_months（固定授权月数） */
+    @Column(name = "official_fixed_months")
+    private Integer officialFixedMonths;
+
+    /** 官方 row.fixed_days（固定授权天数） */
+    @Column(name = "official_fixed_days")
+    private Integer officialFixedDays;
+
+    /** 官方 row.fixed_active_time（固定授权生效时间，epoch 秒转本地时间） */
+    @Column(name = "official_fixed_active_time")
+    private LocalDateTime officialFixedActiveTime;
+
+    /** 官方 row.fixed_overdue_time（固定授权截止时间，epoch 秒转本地时间） */
+    @Column(name = "official_fixed_overdue_time")
+    private LocalDateTime officialFixedOverdueTime;
+
+    /** 官方 row.service_start_time（售后服务开始时间，epoch 秒转本地时间） */
+    @Column(name = "official_service_start_time")
+    private LocalDateTime officialServiceStartTime;
+
+    /** 官方 row.autho_mode 原值（授权模式，1=Open、2=OEM 等） */
+    @Column(name = "official_autho_mode")
+    private Integer officialAuthoMode;
+
+    /** 官方 row.device_brand（设备品牌） */
+    @Column(name = "official_device_brand", length = 100)
+    private String officialDeviceBrand;
+
+    /** 官方 row.is_batch_offline_active_code（是否批量离线激活码） */
+    @Column(name = "official_batch_offline_code")
+    private Boolean officialBatchOfflineCode;
 
     @CreationTimestamp
     private LocalDateTime createTime;
